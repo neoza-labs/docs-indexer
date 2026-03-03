@@ -1,0 +1,62 @@
+sources:
+  openai:
+    enabled: true
+    base_url: "https://platform.openai.com/docs"
+    rate_limit_per_second: 2
+    max_pages: 500
+    categories:
+      - api-reference
+      - guides
+      - examples
+
+  anthropic:
+    enabled: true
+    base_url: "https://docs.anthropic.com"
+    rate_limit_per_second: 2
+    max_pages: 200
+    categories:
+      - api
+      - claude
+      - prompt-engineering
+
+  kubernetes:
+    enabled: true
+    base_url: "https://kubernetes.io/docs"
+    rate_limit_per_second: 1
+    max_pages: 1000
+    include_sections:
+      - concepts
+      - tasks
+      - reference
+    exclude_sections:
+      - blog
+      - releases
+
+  custom_sources:
+    - name: "internal-runbooks"
+      type: "markdown"
+      location: "/data/runbooks"
+      pattern: "**/*.md"
+    - name: "terraform-docs"
+      type: "url"
+      base_url: "https://internal-docs.company.com/terraform"
+
+parsing:
+  chunk_size: 1000  # tokens
+  overlap: 100      # tokens
+  preserve_code_blocks: true
+  extract_headers: true
+
+embedding:
+  service_url: "http://embedding-service:8084"
+  collections:
+    ai_docs: "ai_docs"
+    ops_docs: "ops_docs"
+  batch_size: 50
+
+database:
+  url: "${DATABASE_URL}"
+
+scheduler:
+  full_sync_cron: "0 3 * * 0"  # 3 AM every Sunday
+  incremental_sync_cron: "0 6 * * *"  # 6 AM daily
