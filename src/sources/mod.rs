@@ -1,6 +1,4 @@
-pub mod openai;
-pub mod anthropic;
-pub mod kubernetes;
+pub mod web;
 pub mod custom;
 
 use async_trait::async_trait;
