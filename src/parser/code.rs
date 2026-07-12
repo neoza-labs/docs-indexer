@@ -28,8 +28,9 @@ impl CodeExtractor {
         for line in code.lines() {
             let trimmed = line.trim();
 
-            // Detect YAML block start
-            if trimmed.starts_with("apiVersion:") || trimmed.starts_with("kind:") {
+            // Detect YAML block start (only when not already inside a block, so
+            // an apiVersion+kind pair in one document isn't split into two)
+            if !in_yaml && (trimmed.starts_with("apiVersion:") || trimmed.starts_with("kind:")) {
                 if !current_example.is_empty() {
                     examples.push(current_example.clone());
                 }
