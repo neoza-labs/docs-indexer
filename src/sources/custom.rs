@@ -1,8 +1,8 @@
-use super::{DocumentationSource, PageMetadata, PageContent, ContentType};
+use super::{ContentType, DocumentationSource, PageContent, PageMetadata};
 use crate::config::CustomSource;
 use crate::crawler::PageFetcher;
+use anyhow::{anyhow, Result};
 use async_trait::async_trait;
-use anyhow::{Result, anyhow};
 use glob::glob;
 
 pub struct CustomDocumentationSource {
@@ -28,7 +28,10 @@ impl DocumentationSource for CustomDocumentationSource {
         match self.config.source_type.as_str() {
             "markdown" => self.list_markdown_files(),
             "url" => self.list_url_pages().await,
-            _ => Err(anyhow!("Unsupported source type: {}", self.config.source_type)),
+            _ => Err(anyhow!(
+                "Unsupported source type: {}",
+                self.config.source_type
+            )),
         }
     }
 
@@ -36,7 +39,10 @@ impl DocumentationSource for CustomDocumentationSource {
         match self.config.source_type.as_str() {
             "markdown" => self.fetch_markdown_file(url).await,
             "url" => self.fetch_url_page(url).await,
-            _ => Err(anyhow!("Unsupported source type: {}", self.config.source_type)),
+            _ => Err(anyhow!(
+                "Unsupported source type: {}",
+                self.config.source_type
+            )),
         }
     }
 
@@ -52,10 +58,16 @@ impl DocumentationSource for CustomDocumentationSource {
 
 impl CustomDocumentationSource {
     fn list_markdown_files(&self) -> Result<Vec<PageMetadata>> {
-        let location = self.config.location.as_ref()
+        let location = self
+            .config
+            .location
+            .as_ref()
             .ok_or_else(|| anyhow!("Location not specified for markdown source"))?;
 
-        let pattern = self.config.pattern.as_ref()
+        let pattern = self
+            .config
+            .pattern
+            .as_ref()
             .ok_or_else(|| anyhow!("Pattern not specified for markdown source"))?;
 
         let full_pattern = format!("{}/{}", location, pattern);
@@ -67,7 +79,8 @@ impl CustomDocumentationSource {
                 Ok(path) => {
                     pages.push(PageMetadata {
                         url: format!("file://{}", path.display()),
-                        title: path.file_stem()
+                        title: path
+                            .file_stem()
                             .and_then(|s| s.to_str())
                             .map(|s| s.to_string()),
                         category: None,
@@ -84,7 +97,10 @@ impl CustomDocumentationSource {
     }
 
     async fn list_url_pages(&self) -> Result<Vec<PageMetadata>> {
-        let base_url = self.config.base_url.as_ref()
+        let base_url = self
+            .config
+            .base_url
+            .as_ref()
             .ok_or_else(|| anyhow!("Base URL not specified for URL source"))?;
 
         // For URL sources, we'd need to crawl or use a sitemap
@@ -98,7 +114,8 @@ impl CustomDocumentationSource {
     }
 
     async fn fetch_markdown_file(&self, url: &str) -> Result<PageContent> {
-        let path = url.strip_prefix("file://")
+        let path = url
+            .strip_prefix("file://")
             .ok_or_else(|| anyhow!("Invalid file URL: {}", url))?;
 
         let content = tokio::fs::read_to_string(path).await?;
@@ -124,7 +141,9 @@ impl CustomDocumentationSource {
     }
 
     async fn fetch_url_page(&self, url: &str) -> Result<PageContent> {
-        let fetcher = self.fetcher.as_ref()
+        let fetcher = self
+            .fetcher
+            .as_ref()
             .ok_or_else(|| anyhow!("No fetcher available"))?;
 
         let fetched = fetcher.fetch(url).await?;

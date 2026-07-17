@@ -1,9 +1,9 @@
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::fs;
 use anyhow::{Context, Result};
 use once_cell::sync::Lazy;
 use regex::Regex;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Config {
@@ -78,12 +78,14 @@ impl Config {
 
         let resolved = interpolate_env(&content);
 
-        let config: Config = serde_yaml::from_str(&resolved)
-            .with_context(|| "Failed to parse config file")?;
+        let config: Config =
+            serde_yaml::from_str(&resolved).with_context(|| "Failed to parse config file")?;
 
         Ok(config)
     }
 
+    // TODO: convenience loader not yet used by main (which passes an explicit path).
+    #[allow(dead_code)]
     pub fn load_from_env() -> Result<Self> {
         Self::load("config.yaml")
     }
@@ -114,7 +116,10 @@ mod tests {
 
     #[test]
     fn test_interpolate_env_resolves_from_environment() {
-        std::env::set_var("DOCS_INDEXER_TEST_DB", "postgresql://user:pass@localhost/db");
+        std::env::set_var(
+            "DOCS_INDEXER_TEST_DB",
+            "postgresql://user:pass@localhost/db",
+        );
         let raw = "database:\n  url: \"${DOCS_INDEXER_TEST_DB}\"\n";
 
         let resolved = interpolate_env(raw);

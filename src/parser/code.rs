@@ -1,3 +1,7 @@
+// TODO: code-block annotation is implemented and unit-tested but not yet wired
+// into the HTML/Markdown parse path. Kept for that follow-up.
+#![allow(dead_code)]
+
 use super::CodeBlock;
 
 pub struct CodeExtractor;

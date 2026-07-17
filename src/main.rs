@@ -1,22 +1,22 @@
 mod config;
-mod db;
-mod parser;
 mod crawler;
-mod sources;
+mod db;
 mod embedding;
+mod parser;
+mod sources;
 
 use anyhow::Result;
+use chrono::Utc;
 use clap::{Parser as ClapParser, Subcommand};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
-use chrono::Utc;
 use uuid::Uuid;
 
 use config::Config;
-use db::{DatabaseClient, DocumentationPage};
-use sources::{DocumentationSource, web::WebDocSource, custom::CustomDocumentationSource};
-use parser::{html::HtmlParser, markdown::MarkdownParser, chunker::ContentChunker};
 use crawler::rate_limiter::RateLimiter;
-use embedding::{EmbeddingClient, EmbedDocument};
+use db::{DatabaseClient, DocumentationPage};
+use embedding::{EmbedDocument, EmbeddingClient};
+use parser::{chunker::ContentChunker, html::HtmlParser, markdown::MarkdownParser};
+use sources::{custom::CustomDocumentationSource, web::WebDocSource, DocumentationSource};
 
 /// Safety cap on chunks embedded per page, keeping the embedding buffer bounded
 /// even for pathologically large documents (loop-prevention convention).
@@ -100,7 +100,11 @@ async fn main() -> Result<()> {
         Commands::IncrementalSync => {
             incremental_sync(&config, &db).await?;
         }
-        Commands::AddCustom { name, location, source_type } => {
+        Commands::AddCustom {
+            name,
+            location,
+            source_type,
+        } => {
             tracing::info!("Adding custom source: {}", name);
             tracing::info!("Location: {}", location);
             tracing::info!("Type: {}", source_type);
@@ -144,7 +148,10 @@ async fn full_sync(config: &Config, db: &DatabaseClient) -> Result<()> {
     if let Some(anthropic_config) = &config.sources.anthropic {
         if anthropic_config.enabled {
             tracing::info!("Syncing Anthropic documentation");
-            rate_limiter.set_rate("anthropic".to_string(), anthropic_config.rate_limit_per_second)?;
+            rate_limiter.set_rate(
+                "anthropic".to_string(),
+                anthropic_config.rate_limit_per_second,
+            )?;
             let source = WebDocSource::anthropic(anthropic_config.clone())?;
             sync_documentation_source(&source, db, &rate_limiter, &embed_client, config).await?;
         }
@@ -184,21 +191,28 @@ async fn sync_source(config: &Config, db: &DatabaseClient, name: &str) -> Result
             if let Some(openai_config) = &config.sources.openai {
                 rate_limiter.set_rate("openai".to_string(), openai_config.rate_limit_per_second)?;
                 let source = WebDocSource::openai(openai_config.clone())?;
-                sync_documentation_source(&source, db, &rate_limiter, &embed_client, config).await?;
+                sync_documentation_source(&source, db, &rate_limiter, &embed_client, config)
+                    .await?;
             }
         }
         "anthropic" => {
             if let Some(anthropic_config) = &config.sources.anthropic {
-                rate_limiter.set_rate("anthropic".to_string(), anthropic_config.rate_limit_per_second)?;
+                rate_limiter.set_rate(
+                    "anthropic".to_string(),
+                    anthropic_config.rate_limit_per_second,
+                )?;
                 let source = WebDocSource::anthropic(anthropic_config.clone())?;
-                sync_documentation_source(&source, db, &rate_limiter, &embed_client, config).await?;
+                sync_documentation_source(&source, db, &rate_limiter, &embed_client, config)
+                    .await?;
             }
         }
         "kubernetes" => {
             if let Some(k8s_config) = &config.sources.kubernetes {
-                rate_limiter.set_rate("kubernetes".to_string(), k8s_config.rate_limit_per_second)?;
+                rate_limiter
+                    .set_rate("kubernetes".to_string(), k8s_config.rate_limit_per_second)?;
                 let source = WebDocSource::kubernetes(k8s_config.clone())?;
-                sync_documentation_source(&source, db, &rate_limiter, &embed_client, config).await?;
+                sync_documentation_source(&source, db, &rate_limiter, &embed_client, config)
+                    .await?;
             }
         }
         _ => {
@@ -206,7 +220,8 @@ async fn sync_source(config: &Config, db: &DatabaseClient, name: &str) -> Result
             if let Some(custom_sources) = &config.sources.custom_sources {
                 if let Some(custom_config) = custom_sources.iter().find(|s| s.name == name) {
                     let source = CustomDocumentationSource::new(custom_config.clone())?;
-                    sync_documentation_source(&source, db, &rate_limiter, &embed_client, config).await?;
+                    sync_documentation_source(&source, db, &rate_limiter, &embed_client, config)
+                        .await?;
                 } else {
                     tracing::error!("Source not found: {}", name);
                 }
@@ -267,7 +282,7 @@ async fn sync_documentation_source(
                 };
 
                 // Calculate content hash
-                use sha2::{Sha256, Digest};
+                use sha2::{Digest, Sha256};
                 let mut hasher = Sha256::new();
                 hasher.update(parsed.text.as_bytes());
                 let content_hash = hex::encode(hasher.finalize());
@@ -451,7 +466,10 @@ async fn incremental_sync(config: &Config, db: &DatabaseClient) -> Result<()> {
             rate_limiter.wait(source_name).await?;
 
             // Try to fetch with ETag
-            match fetcher.fetch_with_etag(&page.url, page.etag.as_deref()).await {
+            match fetcher
+                .fetch_with_etag(&page.url, page.etag.as_deref())
+                .await
+            {
                 Ok(Some(fetched)) => {
                     if fetched.content_hash != page.content_hash {
                         tracing::info!("Page updated: {}", page.url);
@@ -515,7 +533,11 @@ async fn incremental_sync(config: &Config, db: &DatabaseClient) -> Result<()> {
         // Flush any remaining buffered chunks for this source.
         flush_embeddings(&embed_client, &mut embed_buffer, &collection).await;
 
-        tracing::info!("Source {} incremental sync: {} updated", source_name, updated);
+        tracing::info!(
+            "Source {} incremental sync: {} updated",
+            source_name,
+            updated
+        );
     }
 
     tracing::info!("Incremental sync completed");
@@ -601,16 +623,32 @@ mod tests {
         // Initial index of the page.
         let mut v1: Vec<EmbedDocument> = Vec::new();
         buffer_page_chunks(
-            &embed_client, &chunker, &mut v1, "ops_docs", NO_FLUSH,
-            "kubernetes", url, "Concepts", "hash-v1", &sample_parsed("original body"),
+            &embed_client,
+            &chunker,
+            &mut v1,
+            "ops_docs",
+            NO_FLUSH,
+            "kubernetes",
+            url,
+            "Concepts",
+            "hash-v1",
+            &sample_parsed("original body"),
         )
         .await;
 
         // The page's content changes and gets re-embedded.
         let mut v2: Vec<EmbedDocument> = Vec::new();
         buffer_page_chunks(
-            &embed_client, &chunker, &mut v2, "ops_docs", NO_FLUSH,
-            "kubernetes", url, "Concepts", "hash-v2", &sample_parsed("rewritten body"),
+            &embed_client,
+            &chunker,
+            &mut v2,
+            "ops_docs",
+            NO_FLUSH,
+            "kubernetes",
+            url,
+            "Concepts",
+            "hash-v2",
+            &sample_parsed("rewritten body"),
         )
         .await;
 

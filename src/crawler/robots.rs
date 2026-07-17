@@ -161,8 +161,9 @@ mod tests {
             .await
             .unwrap();
 
-        // Should either be allowed or we couldn't fetch robots.txt (both ok)
-        assert!(allowed || true);
+        // is_allowed fails open: a real docs host allows /docs/, and an
+        // unreachable robots.txt also yields true. Either way this must hold.
+        assert!(allowed);
     }
 
     #[test]
@@ -171,7 +172,11 @@ mod tests {
         // The more specific Allow wins over the broader Disallow.
         assert!(is_path_allowed(robots, "docs-indexer", "/docs/public/page"));
         // Paths only covered by the Disallow stay blocked.
-        assert!(!is_path_allowed(robots, "docs-indexer", "/docs/private/page"));
+        assert!(!is_path_allowed(
+            robots,
+            "docs-indexer",
+            "/docs/private/page"
+        ));
     }
 
     #[test]

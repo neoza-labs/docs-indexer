@@ -2,13 +2,12 @@ pub mod rate_limiter;
 pub mod robots;
 pub mod sitemap;
 
-use anyhow::{Result, anyhow};
-use reqwest::{Client, header, redirect};
+use anyhow::{anyhow, Result};
+use reqwest::{header, redirect, Client};
+use sha2::{Digest, Sha256};
 use std::net::{IpAddr, ToSocketAddrs};
 use std::time::Duration;
 use url::Url;
-use sha2::{Sha256, Digest};
-use hex;
 
 /// Maximum number of redirects the fetcher will follow before giving up.
 const MAX_REDIRECTS: usize = 10;
@@ -86,6 +85,9 @@ fn ssrf_guard_redirect_policy() -> redirect::Policy {
 
 #[derive(Debug, Clone)]
 pub struct FetchedPage {
+    // The resolved request URL. Direct callers read it; the source-driven sync
+    // path carries its own URL, so it is unread there.
+    #[allow(dead_code)]
     pub url: String,
     pub content: String,
     pub content_type: String,
@@ -148,7 +150,11 @@ impl PageFetcher {
         })
     }
 
-    pub async fn fetch_with_etag(&self, url: &str, etag: Option<&str>) -> Result<Option<FetchedPage>> {
+    pub async fn fetch_with_etag(
+        &self,
+        url: &str,
+        etag: Option<&str>,
+    ) -> Result<Option<FetchedPage>> {
         let mut request = self.client.get(url);
 
         if let Some(etag) = etag {
@@ -208,6 +214,9 @@ impl Default for PageFetcher {
     }
 }
 
+// TODO: URL hygiene helpers, unit-tested but not yet used by the sitemap/source
+// path (which filters via WebDocSource::should_index). Kept for recursive-crawl work.
+#[allow(dead_code)]
 pub fn normalize_url(url: &str) -> Result<String> {
     let parsed = Url::parse(url)?;
 
@@ -227,6 +236,7 @@ pub fn normalize_url(url: &str) -> Result<String> {
     Ok(normalized.to_string())
 }
 
+#[allow(dead_code)]
 pub fn is_same_domain(base_url: &str, url: &str) -> bool {
     let base = Url::parse(base_url).ok();
     let target = Url::parse(url).ok();
@@ -265,7 +275,9 @@ mod tests {
         use std::net::{Ipv4Addr, Ipv6Addr};
 
         // Cloud metadata endpoint and other link-local addresses.
-        assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254))));
+        assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(
+            169, 254, 169, 254
+        ))));
         // Loopback / private / CGNAT / unspecified.
         assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1))));
         assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5))));
@@ -275,7 +287,9 @@ mod tests {
         assert!(is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(0, 0, 0, 0))));
         // IPv6 loopback and IPv4-mapped metadata address.
         assert!(is_blocked_ip(&IpAddr::V6(Ipv6Addr::LOCALHOST)));
-        assert!(is_blocked_ip(&IpAddr::V6(Ipv4Addr::new(169, 254, 169, 254).to_ipv6_mapped())));
+        assert!(is_blocked_ip(&IpAddr::V6(
+            Ipv4Addr::new(169, 254, 169, 254).to_ipv6_mapped()
+        )));
 
         // Ordinary public addresses are allowed.
         assert!(!is_blocked_ip(&IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8))));

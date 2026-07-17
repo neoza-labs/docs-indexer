@@ -25,6 +25,9 @@ pub struct EmbedBatchRequest {
 #[derive(Debug, Clone, Deserialize)]
 pub struct EmbedBatchResponse {
     pub success: bool,
+    // Part of the embedding-service response contract; deserialized but not
+    // currently inspected by the caller.
+    #[allow(dead_code)]
     #[serde(default)]
     pub message: Option<String>,
     #[serde(default)]
@@ -41,9 +44,7 @@ pub struct EmbeddingClient {
 
 impl EmbeddingClient {
     pub fn new(service_url: &str) -> Result<Self> {
-        let client = Client::builder()
-            .timeout(Duration::from_secs(30))
-            .build()?;
+        let client = Client::builder().timeout(Duration::from_secs(30)).build()?;
 
         Ok(Self {
             client,
@@ -147,7 +148,10 @@ mod tests {
 
         assert_eq!(collection_for_source("openai", &collections), "ai_docs");
         assert_eq!(collection_for_source("anthropic", &collections), "ai_docs");
-        assert_eq!(collection_for_source("kubernetes", &collections), "ops_docs");
+        assert_eq!(
+            collection_for_source("kubernetes", &collections),
+            "ops_docs"
+        );
         assert_eq!(
             collection_for_source("internal-runbooks", &collections),
             "ops_docs"

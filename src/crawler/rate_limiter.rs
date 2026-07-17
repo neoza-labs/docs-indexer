@@ -1,7 +1,7 @@
+use anyhow::Result;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use anyhow::Result;
 use tokio::time::sleep;
 
 #[derive(Clone)]
@@ -23,10 +23,13 @@ impl RateLimiter {
 
     pub fn set_rate(&self, domain: String, requests_per_second: u32) -> Result<()> {
         let mut states = self.states.lock().unwrap();
-        states.insert(domain, RateLimitState {
-            requests_per_second,
-            last_request: None,
-        });
+        states.insert(
+            domain,
+            RateLimitState {
+                requests_per_second,
+                last_request: None,
+            },
+        );
 
         Ok(())
     }
@@ -38,7 +41,8 @@ impl RateLimiter {
             if let Some(state) = states.get_mut(domain) {
                 if let Some(last) = state.last_request {
                     let elapsed = last.elapsed();
-                    let min_interval = Duration::from_secs_f64(1.0 / state.requests_per_second as f64);
+                    let min_interval =
+                        Duration::from_secs_f64(1.0 / state.requests_per_second as f64);
 
                     if elapsed < min_interval {
                         let wait = min_interval - elapsed;

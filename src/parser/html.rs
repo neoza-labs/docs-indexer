@@ -1,7 +1,7 @@
+use super::{CodeBlock, Header, Link, ParsedContent};
 use anyhow::Result;
-use scraper::{Html, Selector};
 use html2text::from_read;
-use super::{ParsedContent, Header, CodeBlock, Link};
+use scraper::{Html, Selector};
 
 pub struct HtmlParser {
     preserve_code: bool,
@@ -142,8 +142,12 @@ impl HtmlParser {
         let code_selector = Selector::parse("code").unwrap();
         for element in document.select(&code_selector) {
             // Skip if already captured in pre block
-            if element.parent().and_then(|p| p.value().as_element())
-                .map(|e| e.name() == "pre").unwrap_or(false) {
+            if element
+                .parent()
+                .and_then(|p| p.value().as_element())
+                .map(|e| e.name() == "pre")
+                .unwrap_or(false)
+            {
                 continue;
             }
 
@@ -173,7 +177,9 @@ impl HtmlParser {
                 let url = if href.starts_with("http://") || href.starts_with("https://") {
                     href.to_string()
                 } else if let Ok(base) = url::Url::parse(base_url) {
-                    base.join(href).map(|u| u.to_string()).unwrap_or_else(|_| href.to_string())
+                    base.join(href)
+                        .map(|u| u.to_string())
+                        .unwrap_or_else(|_| href.to_string())
                 } else {
                     href.to_string()
                 };

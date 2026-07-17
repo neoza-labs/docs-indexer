@@ -1,7 +1,7 @@
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde_json::Value as JsonValue;
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::{postgres::PgPoolOptions, PgPool};
 use uuid::Uuid;
 
 pub mod schema;
@@ -62,14 +62,14 @@ impl DatabaseClient {
                 metadata = EXCLUDED.metadata
             "#,
         )
-        .bind(&page.id)
+        .bind(page.id)
         .bind(&page.source)
         .bind(&page.url)
         .bind(&page.title)
         .bind(&page.content_hash)
-        .bind(&page.last_modified)
+        .bind(page.last_modified)
         .bind(&page.etag)
-        .bind(&page.last_indexed_at)
+        .bind(page.last_indexed_at)
         .bind(&page.metadata)
         .execute(&self.pool)
         .await?;
@@ -77,7 +77,11 @@ impl DatabaseClient {
         Ok(())
     }
 
-    pub async fn get_page_by_url(&self, source: &str, url: &str) -> Result<Option<DocumentationPage>> {
+    pub async fn get_page_by_url(
+        &self,
+        source: &str,
+        url: &str,
+    ) -> Result<Option<DocumentationPage>> {
         let page = sqlx::query_as::<_, DocumentationPage>(
             r#"
             SELECT id, source, url, title, content_hash, last_modified, etag, last_indexed_at, metadata
@@ -119,7 +123,7 @@ impl DatabaseClient {
             FROM documentation_pages
             GROUP BY source
             ORDER BY source
-            "#
+            "#,
         )
         .fetch_all(&self.pool)
         .await?;
@@ -127,6 +131,9 @@ impl DatabaseClient {
         Ok(stats)
     }
 
+    // TODO: needed for the pending "prune stale chunks on shrink" delete endpoint
+    // (indexer has no delete path wired yet).
+    #[allow(dead_code)]
     pub async fn delete_page(&self, id: Uuid) -> Result<()> {
         sqlx::query("DELETE FROM documentation_pages WHERE id = $1")
             .bind(id)
