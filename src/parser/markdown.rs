@@ -1,6 +1,6 @@
+use super::{CodeBlock, Header, Link, ParsedContent};
 use anyhow::Result;
-use pulldown_cmark::{Parser, Event, Tag, TagEnd, HeadingLevel, CodeBlockKind};
-use super::{ParsedContent, Header, CodeBlock, Link};
+use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Parser, Tag, TagEnd};
 
 pub struct MarkdownParser {
     preserve_code: bool,
@@ -51,7 +51,11 @@ impl MarkdownParser {
                             CodeBlockKind::Indented => None,
                         };
                     }
-                    Tag::Link { dest_url, title: link_title, .. } => {
+                    Tag::Link {
+                        dest_url,
+                        title: link_title,
+                        ..
+                    } => {
                         links.push(Link {
                             text: String::new(), // Will be filled in Text event
                             url: dest_url.to_string(),

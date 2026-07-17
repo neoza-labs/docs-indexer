@@ -7,7 +7,10 @@ pub struct ContentChunker {
 
 impl ContentChunker {
     pub fn new(chunk_size: usize, overlap: usize) -> Self {
-        Self { chunk_size, overlap }
+        Self {
+            chunk_size,
+            overlap,
+        }
     }
 
     pub fn chunk(&self, content: &ParsedContent) -> Vec<Chunk> {
@@ -29,7 +32,9 @@ impl ContentChunker {
 
         for line in lines {
             // Check if this line is a header
-            let is_header = content.headers.iter()
+            let is_header = content
+                .headers
+                .iter()
                 .any(|h| line.trim().starts_with(&h.text));
 
             if is_header {
@@ -41,7 +46,11 @@ impl ContentChunker {
                 }
 
                 // Update header path
-                if let Some(header) = content.headers.iter().find(|h| line.trim().starts_with(&h.text)) {
+                if let Some(header) = content
+                    .headers
+                    .iter()
+                    .find(|h| line.trim().starts_with(&h.text))
+                {
                     // Pop headers of same or lower level
                     while header_path.len() > 1 && last_header_level >= header.level {
                         header_path.pop();
@@ -91,27 +100,31 @@ impl ContentChunker {
             let mut current_chunk = String::new();
 
             for word in words {
-                if current_chunk.len() + word.len() + 1 > self.chunk_size {
-                    if !current_chunk.is_empty() {
-                        chunks.push(Chunk {
-                            content: current_chunk.trim().to_string(),
-                            metadata: ChunkMetadata {
-                                header_path: header_path.to_vec(),
-                                chunk_index: 0, // Will be set later
-                                total_chunks: 0, // Will be set later
-                                has_code: current_chunk.contains("```"),
-                            },
-                        });
+                if current_chunk.len() + word.len() + 1 > self.chunk_size
+                    && !current_chunk.is_empty()
+                {
+                    chunks.push(Chunk {
+                        content: current_chunk.trim().to_string(),
+                        metadata: ChunkMetadata {
+                            header_path: header_path.to_vec(),
+                            chunk_index: 0,  // Will be set later
+                            total_chunks: 0, // Will be set later
+                            has_code: current_chunk.contains("```"),
+                        },
+                    });
 
-                        // Add overlap
-                        let overlap_words: Vec<&str> = current_chunk
-                            .split_whitespace()
-                            .rev()
-                            .take(self.overlap / 10) // Approximate overlap in words
-                            .collect();
-                        current_chunk = overlap_words.into_iter().rev().collect::<Vec<_>>().join(" ");
-                        current_chunk.push(' ');
-                    }
+                    // Add overlap
+                    let overlap_words: Vec<&str> = current_chunk
+                        .split_whitespace()
+                        .rev()
+                        .take(self.overlap / 10) // Approximate overlap in words
+                        .collect();
+                    current_chunk = overlap_words
+                        .into_iter()
+                        .rev()
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    current_chunk.push(' ');
                 }
 
                 current_chunk.push_str(word);

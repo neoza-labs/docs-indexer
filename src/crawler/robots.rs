@@ -56,29 +56,89 @@ impl RobotsChecker {
             content
         };
 
-        // Simple robots.txt parsing - check for Disallow directives
-        // This is a simplified implementation; for production, consider using a proper robots.txt parser
-        let path = parsed.path();
-        let mut disallowed = false;
-        let mut checking_our_agent = false;
+        // Apply the robots.txt group that best matches our agent, honouring
+        // Allow directives, longest-match precedence, and exact-agent over the
+        // `*` wildcard.
+        Ok(is_path_allowed(&robots_txt, user_agent, parsed.path()))
+    }
+}
 
-        for line in robots_txt.lines() {
-            let line = line.trim();
+/// Decide whether `path` is crawlable for `user_agent` given a robots.txt body.
+///
+/// Improves on naive prefix-only Disallow matching by:
+/// - selecting the most specific matching group (an exact `User-agent` match
+///   beats the `*` wildcard),
+/// - honouring `Allow` directives, and
+/// - applying the longest matching rule (with `Allow` winning length ties),
+///   which is how mainstream crawlers resolve conflicting rules.
+fn is_path_allowed(robots_txt: &str, user_agent: &str, path: &str) -> bool {
+    // agent (lowercased) -> list of (is_allow, path_prefix)
+    let mut groups: HashMap<String, Vec<(bool, String)>> = HashMap::new();
+    let mut current_agents: Vec<String> = Vec::new();
+    let mut expecting_rules = false;
 
-            if line.starts_with("User-agent:") {
-                let agent = line.trim_start_matches("User-agent:").trim();
-                checking_our_agent = agent == "*" || agent == user_agent;
-            } else if checking_our_agent && line.starts_with("Disallow:") {
-                let disallow_path = line.trim_start_matches("Disallow:").trim();
-                if !disallow_path.is_empty() && path.starts_with(disallow_path) {
-                    disallowed = true;
-                    break;
-                }
-            }
+    for line in robots_txt.lines() {
+        // Strip inline comments and surrounding whitespace.
+        let line = line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
         }
 
-        Ok(!disallowed)
+        let (key, value) = match line.split_once(':') {
+            Some((k, v)) => (k.trim().to_ascii_lowercase(), v.trim().to_string()),
+            None => continue,
+        };
+
+        match key.as_str() {
+            "user-agent" => {
+                // Consecutive User-agent lines share one group; a User-agent
+                // line that follows rules opens a fresh group.
+                if expecting_rules {
+                    current_agents.clear();
+                    expecting_rules = false;
+                }
+                current_agents.push(value.to_ascii_lowercase());
+            }
+            "allow" | "disallow" => {
+                expecting_rules = true;
+                let is_allow = key == "allow";
+                for agent in &current_agents {
+                    groups
+                        .entry(agent.clone())
+                        .or_default()
+                        .push((is_allow, value.clone()));
+                }
+            }
+            _ => {}
+        }
     }
+
+    let ua = user_agent.to_ascii_lowercase();
+    let rules = match groups.get(&ua).or_else(|| groups.get("*")) {
+        Some(rules) => rules,
+        None => return true, // No applicable group => nothing disallowed.
+    };
+
+    // Longest matching rule wins; on equal length, Allow beats Disallow.
+    let mut best: Option<(usize, bool)> = None;
+    for (is_allow, rule_path) in rules {
+        // An empty Disallow means "allow everything"; an empty Allow is a no-op.
+        if rule_path.is_empty() || !path.starts_with(rule_path.as_str()) {
+            continue;
+        }
+        let len = rule_path.len();
+        let better = match best {
+            None => true,
+            Some((best_len, _)) if len > best_len => true,
+            Some((best_len, best_allow)) if len == best_len => *is_allow && !best_allow,
+            _ => false,
+        };
+        if better {
+            best = Some((len, *is_allow));
+        }
+    }
+
+    best.map(|(_, is_allow)| is_allow).unwrap_or(true)
 }
 
 impl Default for RobotsChecker {
@@ -101,7 +161,44 @@ mod tests {
             .await
             .unwrap();
 
-        // Should either be allowed or we couldn't fetch robots.txt (both ok)
-        assert!(allowed || true);
+        // is_allowed fails open: a real docs host allows /docs/, and an
+        // unreachable robots.txt also yields true. Either way this must hold.
+        assert!(allowed);
+    }
+
+    #[test]
+    fn test_allow_overrides_disallow_by_longest_match() {
+        let robots = "User-agent: *\nDisallow: /docs\nAllow: /docs/public\n";
+        // The more specific Allow wins over the broader Disallow.
+        assert!(is_path_allowed(robots, "docs-indexer", "/docs/public/page"));
+        // Paths only covered by the Disallow stay blocked.
+        assert!(!is_path_allowed(
+            robots,
+            "docs-indexer",
+            "/docs/private/page"
+        ));
+    }
+
+    #[test]
+    fn test_specific_user_agent_group_beats_wildcard() {
+        let robots = "User-agent: *\nDisallow: /\n\nUser-agent: docs-indexer\nDisallow: /admin\n";
+        // Our named group only blocks /admin, so /docs is fine despite the
+        // wildcard group blocking everything.
+        assert!(is_path_allowed(robots, "docs-indexer", "/docs/guide"));
+        assert!(!is_path_allowed(robots, "docs-indexer", "/admin/panel"));
+        // A different agent falls under the wildcard group.
+        assert!(!is_path_allowed(robots, "other-bot", "/docs/guide"));
+    }
+
+    #[test]
+    fn test_empty_disallow_allows_everything() {
+        let robots = "User-agent: *\nDisallow:\n";
+        assert!(is_path_allowed(robots, "docs-indexer", "/anything"));
+    }
+
+    #[test]
+    fn test_no_matching_rule_defaults_to_allowed() {
+        let robots = "User-agent: *\nDisallow: /private\n";
+        assert!(is_path_allowed(robots, "docs-indexer", "/public/page"));
     }
 }

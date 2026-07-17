@@ -1,9 +1,13 @@
 use super::{ContentType, DocumentationSource, PageContent, PageMetadata};
 use crate::config::SourceConfig;
-use crate::crawler::{PageFetcher, sitemap::SitemapParser};
-use async_trait::async_trait;
+use crate::crawler::{robots::RobotsChecker, sitemap::SitemapParser, PageFetcher};
 use anyhow::Result;
+use async_trait::async_trait;
 use url::Url;
+
+/// User-agent token matched against robots.txt groups. Kept short (sites key
+/// robots groups on the product token, not the full UA string).
+const ROBOTS_USER_AGENT: &str = "docs-indexer";
 
 /// A unified web documentation source that replaces the per-provider copy-paste
 /// implementations (OpenAI, Anthropic, Kubernetes). The only real differences
@@ -14,6 +18,7 @@ pub struct WebDocSource {
     config: SourceConfig,
     fetcher: PageFetcher,
     sitemap_parser: SitemapParser,
+    robots: RobotsChecker,
     skip_patterns: Vec<&'static str>,
     extract_category: fn(&str) -> Option<String>,
     extract_version: fn(&str) -> Option<String>,
@@ -26,13 +31,23 @@ impl WebDocSource {
             config,
             fetcher: PageFetcher::new()?,
             sitemap_parser: SitemapParser::new(),
+            robots: RobotsChecker::new(),
             skip_patterns: vec![
-                "/changelog", "/pricing", "/login", "/signup", "/account", "/settings",
+                "/changelog",
+                "/pricing",
+                "/login",
+                "/signup",
+                "/account",
+                "/settings",
             ],
             extract_category: |url| {
                 let parsed = Url::parse(url).ok()?;
                 let parts: Vec<&str> = parsed.path().split('/').collect();
-                if parts.len() > 2 { Some(parts[2].to_string()) } else { None }
+                if parts.len() > 2 {
+                    Some(parts[2].to_string())
+                } else {
+                    None
+                }
             },
             extract_version: |_| None,
         })
@@ -44,9 +59,16 @@ impl WebDocSource {
             config,
             fetcher: PageFetcher::new()?,
             sitemap_parser: SitemapParser::new(),
+            robots: RobotsChecker::new(),
             skip_patterns: vec![
-                "/changelog", "/pricing", "/login", "/signup", "/account", "/settings",
-                "/legal", "/privacy",
+                "/changelog",
+                "/pricing",
+                "/login",
+                "/signup",
+                "/account",
+                "/settings",
+                "/legal",
+                "/privacy",
             ],
             extract_category: |url| {
                 let parsed = Url::parse(url).ok()?;
@@ -67,9 +89,8 @@ impl WebDocSource {
             config,
             fetcher: PageFetcher::new()?,
             sitemap_parser: SitemapParser::new(),
-            skip_patterns: vec![
-                "/community", "/partners", "/training", "/case-studies",
-            ],
+            robots: RobotsChecker::new(),
+            skip_patterns: vec!["/community", "/partners", "/training", "/case-studies"],
             extract_category: |url| {
                 let parsed = Url::parse(url).ok()?;
                 let parts: Vec<&str> = parsed.path().split('/').filter(|p| !p.is_empty()).collect();
@@ -110,17 +131,33 @@ impl DocumentationSource for WebDocSource {
         };
 
         for url in urls {
-            if self.should_index(&url) {
-                pages.push(PageMetadata {
-                    url: url.clone(),
-                    title: None,
-                    category: (self.extract_category)(&url),
-                    version: (self.extract_version)(&url),
-                });
+            if !self.should_index(&url) {
+                continue;
+            }
 
-                if pages.len() >= self.config.max_pages {
-                    break;
+            // Respect robots.txt before enqueuing. The checker caches per host
+            // and fails open (missing/unreachable robots.txt => allowed), so a
+            // fetch problem never silently halts indexing.
+            match self.robots.is_allowed(&url, ROBOTS_USER_AGENT).await {
+                Ok(false) => {
+                    tracing::debug!("robots.txt disallows, skipping: {}", url);
+                    continue;
                 }
+                Ok(true) => {}
+                Err(e) => {
+                    tracing::debug!("robots.txt check failed ({}), allowing: {}", e, url);
+                }
+            }
+
+            pages.push(PageMetadata {
+                url: url.clone(),
+                title: None,
+                category: (self.extract_category)(&url),
+                version: (self.extract_version)(&url),
+            });
+
+            if pages.len() >= self.config.max_pages {
+                break;
             }
         }
 
@@ -171,7 +208,11 @@ impl DocumentationSource for WebDocSource {
 
         // Check include sections
         if let Some(includes) = &self.config.include_sections {
-            if !includes.is_empty() && !includes.iter().any(|inc| url.contains(&format!("/{}/", inc))) {
+            if !includes.is_empty()
+                && !includes
+                    .iter()
+                    .any(|inc| url.contains(&format!("/{}/", inc)))
+            {
                 return false;
             }
         }

@@ -1,7 +1,7 @@
+pub mod chunker;
+pub mod code;
 pub mod html;
 pub mod markdown;
-pub mod code;
-pub mod chunker;
 
 use serde::{Deserialize, Serialize};
 
